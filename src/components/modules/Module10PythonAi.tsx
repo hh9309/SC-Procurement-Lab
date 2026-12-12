@@ -29,28 +29,12 @@ import {
   MonteCarloBin,
   LotRiskPoint,
 } from '../charts/LabCharts';
-
-interface CapturedPlotSeries {
-  type: 'bar' | 'line' | 'hist';
-  x: (string | number)[];
-  y: number[];
-  label: string;
-  binEdges?: number[];
-}
-
-interface CapturedPlot {
-  title: string;
-  xlabel: string;
-  ylabel: string;
-  series: CapturedPlotSeries[];
-  vlines: { x: number; label: string; color: string }[];
-}
-
-interface PythonRunOutput {
-  stdout: string;
-  stderr: string;
-  plots: CapturedPlot[];
-}
+import {
+  executePython,
+  type PythonCapturedPlot as CapturedPlot,
+  type PythonEngine,
+  type PythonRunOutput,
+} from '../../lib/pythonRunner';
 
 interface Module10PythonAiProps {
   eoqParams: EoqParams;
@@ -149,6 +133,7 @@ export const Module10PythonAi: React.FC<Module10PythonAiProps> = ({
   const [pyRunning, setPyRunning] = useState<boolean>(false);
   const [pyOutput, setPyOutput] = useState<PythonRunOutput | null>(null);
   const [pyError, setPyError] = useState<string | null>(null);
+  const [pyEngine, setPyEngine] = useState<PythonEngine | null>(null);
 
   // AI State & Model Configuration
   const [confirmedModel, setConfirmedModel] = useState<AiModelId>('deepseek-v4-pro');
@@ -601,28 +586,9 @@ plt.show()`;
     setPyRunning(true);
     setPyError(null);
     try {
-      const res = await fetch('/api/python/run', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ code: codeToRun }),
-      });
-      const rawText = await res.text();
-      let data: { error?: string; stdout?: string; stderr?: string; plots?: CapturedPlot[] } = {};
-      try {
-        data = rawText ? JSON.parse(rawText) : {};
-      } catch {
-        if (!res.ok) {
-          throw new Error(`执行服务返回异常 (${res.status})`);
-        }
-      }
-      if (!res.ok) {
-        throw new Error(data.error || `执行失败 (${res.status})`);
-      }
-      setPyOutput({
-        stdout: data.stdout ?? '',
-        stderr: data.stderr ?? '',
-        plots: Array.isArray(data.plots) ? data.plots : [],
-      });
+      const { output, engine } = await executePython(codeToRun);
+      setPyOutput(output);
+      setPyEngine(engine);
     } catch (err: unknown) {
       setPyError(err instanceof Error ? err.message : 'Python 执行服务异常');
     } finally {
@@ -1228,8 +1194,17 @@ ${JSON.stringify(buildLabContext(), null, 2)}`;
             )}
 
             <div>
-              <div className="text-xs font-semibold text-slate-700 mb-1.5">
-                终端输出 (Console Stdout)
+              <div className="flex flex-wrap items-center justify-between gap-2 mb-1.5">
+                <div className="text-xs font-semibold text-slate-700">
+                  终端输出 (Console Stdout)
+                </div>
+                <div className="text-[11px] text-slate-400">
+                  {pyEngine === 'browser'
+                    ? '执行引擎：浏览器 Python（Pyodide）'
+                    : pyEngine === 'server'
+                    ? '执行引擎：本地 Python 后端'
+                    : '执行引擎：自动选择'}
+                </div>
               </div>
               <pre className="bg-[#0F172A] text-emerald-300 rounded-lg p-3.5 text-xs font-mono-tabular overflow-x-auto max-h-44 leading-relaxed whitespace-pre-wrap">
                 {pyOutput?.stderr
